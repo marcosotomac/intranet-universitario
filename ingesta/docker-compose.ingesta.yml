@@ -1,0 +1,89 @@
+version: "3.8"
+
+services:
+  # Ingesta de Usuarios desde MS1
+  ingesta-usuarios:
+    build:
+      context: .
+      dockerfile: Dockerfile.usuarios
+    container_name: ingesta-usuarios
+    environment:
+      - MS1_URL=http://ms1-usuarios:8001
+      - S3_BUCKET=${S3_BUCKET:-intranet-analytics-data}
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      - MODO_EJECUCION=${MODO_EJECUCION:-unica}
+      - INTERVALO_MINUTOS=${INTERVALO_MINUTOS:-60}
+    depends_on:
+      - ms1-usuarios
+    networks:
+      - intranet-network
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Ingesta de Cursos desde MS2
+  ingesta-cursos:
+    build:
+      context: .
+      dockerfile: Dockerfile.cursos
+    container_name: ingesta-cursos
+    environment:
+      - MS2_URL=http://ms2-cursos:8002
+      - S3_BUCKET=${S3_BUCKET:-intranet-analytics-data}
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      - MODO_EJECUCION=${MODO_EJECUCION:-unica}
+      - INTERVALO_MINUTOS=${INTERVALO_MINUTOS:-60}
+    depends_on:
+      - ms2-cursos
+    networks:
+      - intranet-network
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Ingesta de Biblioteca desde MS3
+  ingesta-biblioteca:
+    build:
+      context: .
+      dockerfile: Dockerfile.biblioteca
+    container_name: ingesta-biblioteca
+    environment:
+      - MS3_URL=http://ms3-biblioteca:8003
+      - S3_BUCKET=${S3_BUCKET:-intranet-analytics-data}
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      - MODO_EJECUCION=${MODO_EJECUCION:-unica}
+      - INTERVALO_MINUTOS=${INTERVALO_MINUTOS:-60}
+    depends_on:
+      - ms3-biblioteca
+    networks:
+      - intranet-network
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  intranet-network:
+    external: true
+# Para ejecutar los servicios de ingesta:
+# docker-compose -f docker-compose.ingesta.yml up -d
+
+# Para ejecutar una ingesta única:
+# docker-compose -f docker-compose.ingesta.yml run --rm ingesta-usuarios
+
+# Para ver logs de ingesta:
+# docker-compose -f docker-compose.ingesta.yml logs -f ingesta-usuarios

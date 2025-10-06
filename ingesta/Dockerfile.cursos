@@ -1,0 +1,25 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Instalar dependencias del sistema
+RUN apt-get update && apt-get install -y \
+    gcc \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copiar requirements e instalar dependencias Python
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Copiar script de ingesta
+COPY ingesta_cursos.py .
+
+# Variables de entorno por defecto
+ENV MS2_URL=http://ms2-cursos:8002
+ENV S3_BUCKET=intranet-analytics-data
+ENV AWS_REGION=us-east-1
+ENV MODO_EJECUCION=unica
+ENV INTERVALO_MINUTOS=60
+
+# Comando por defecto
+CMD ["python", "ingesta_cursos.py"]

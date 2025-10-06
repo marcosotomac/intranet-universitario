@@ -1,0 +1,283 @@
+version: "3.8"
+
+services:
+  # Base de datos MySQL para MS1 (Usuarios)
+  mysql-usuarios:
+    image: mysql:8.0
+    container_name: mysql-usuarios
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: usuarios_db
+      MYSQL_USER: usuarios_user
+      MYSQL_PASSWORD: usuarios_pass
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_usuarios_data:/var/lib/mysql
+    networks:
+      - intranet-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      timeout: 10s
+      retries: 5
+      interval: 30s
+
+  # Base de datos PostgreSQL para MS2 (Cursos)
+  postgres-cursos:
+    image: postgres:15
+    container_name: postgres-cursos
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: cursos_db
+      POSTGRES_USER: cursos_user
+      POSTGRES_PASSWORD: cursos_pass
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_cursos_data:/var/lib/postgresql/data
+    networks:
+      - intranet-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cursos_user -d cursos_db"]
+      timeout: 10s
+      retries: 5
+      interval: 30s
+
+  # Base de datos MongoDB para MS3 (Biblioteca)
+  mongodb-biblioteca:
+    image: mongo:6.0
+    container_name: mongodb-biblioteca
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: biblioteca_user
+      MONGO_INITDB_ROOT_PASSWORD: biblioteca_pass
+      MONGO_INITDB_DATABASE: biblioteca_db
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_biblioteca_data:/data/db
+    networks:
+      - intranet-network
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongosh localhost:27017/test --quiet
+      timeout: 10s
+      retries: 5
+      interval: 30s
+
+  # MS1 - Usuarios & Roles (FastAPI + MySQL)
+  ms1-usuarios:
+    build:
+      context: ./microservicios/ms1-usuarios
+      dockerfile: Dockerfile
+    container_name: ms1-usuarios
+    restart: unless-stopped
+    ports:
+      - "8001:8001"
+    environment:
+      - DATABASE_URL=mysql+pymysql://usuarios_user:usuarios_pass@mysql-usuarios:3306/usuarios_db
+      - PORT=8001
+    depends_on:
+      mysql-usuarios:
+        condition: service_healthy
+    networks:
+      - intranet-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      timeout: 10s
+      retries: 5
+      interval: 30s
+
+  # MS2 - Cursos & Matrículas (Spring Boot + PostgreSQL)
+  ms2-cursos:
+    build:
+      context: ./microservicios/ms2-cursos
+      dockerfile: Dockerfile
+    container_name: ms2-cursos
+    restart: unless-stopped
+    ports:
+      - "8002:8002"
+    environment:
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres-cursos:5432/cursos_db
+      - SPRING_DATASOURCE_USERNAME=cursos_user
+      - SPRING_DATASOURCE_PASSWORD=cursos_pass
+      - MS1_BASE_URL=http://ms1-usuarios:8001
+      - SERVER_PORT=8002
+    depends_on:
+      postgres-cursos:
+        condition: service_healthy
+      ms1-usuarios:
+        condition: service_healthy
+    networks:
+      - intranet-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/actuator/health"]
+      timeout: 10s
+      retries: 5
+      interval: 30s
+
+  # MS3 - Biblioteca (Node.js + MongoDB)
+  ms3-biblioteca:
+    build:
+      context: ./microservicios/ms3-biblioteca
+      dockerfile: Dockerfile
+    container_name: ms3-biblioteca
+    restart: unless-stopped
+    ports:
+      - "8003:8003"
+    environment:
+      - MONGODB_URI=mongodb://biblioteca_user:biblioteca_pass@mongodb-biblioteca:27017/biblioteca_db?authSource=admin
+      - PORT=8003
+    depends_on:
+      mongodb-biblioteca:
+        condition: service_healthy
+    networks:
+      - intranet-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8003/health"]
+      timeout: 10s
+      retries: 5
+      interval: 30s
+
+  # MS4 - Orquestador (FastAPI sin BD)
+  ms4-orquestador:
+    build:
+      context: ./microservicios/ms4-orquestador
+      dockerfile: Dockerfile
+    container_name: ms4-orquestador
+    restart: unless-stopped
+    ports:
+      - "8004:8004"
+    environment:
+      - MS1_BASE_URL=http://ms1-usuarios:8001
+      - MS2_BASE_URL=http://ms2-cursos:8002
+      - MS3_BASE_URL=http://ms3-biblioteca:8003
+      - PORT=8004
+    depends_on:
+      ms1-usuarios:
+        condition: service_healthy
+      ms2-cursos:
+        condition: service_healthy
+      ms3-biblioteca:
+        condition: service_healthy
+    networks:
+      - intranet-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8004/health"]
+      timeout: 10s
+      retries: 5
+      interval: 30s
+
+  # MS5 - Analytics (FastAPI + Athena)
+  ms5-analytics:
+    build:
+      context: ./microservicios/ms5-analytics
+      dockerfile: Dockerfile
+    container_name: ms5-analytics
+    restart: unless-stopped
+    ports:
+      - "8005:8005"
+    environment:
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      - AWS_DEFAULT_REGION=${AWS_DEFAULT_REGION:-us-east-1}
+      - ATHENA_S3_OUTPUT_LOCATION=${ATHENA_S3_OUTPUT_LOCATION}
+      - ATHENA_DATABASE=${ATHENA_DATABASE:-intranet_analytics}
+      - PORT=8005
+    networks:
+      - intranet-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8005/health"]
+      timeout: 10s
+      retries: 5
+      interval: 30s
+
+  # Nginx Load Balancer
+  nginx-lb:
+    image: nginx:alpine
+    container_name: nginx-lb
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deployment/nginx/nginx.conf:/etc/nginx/nginx.conf
+      - ./deployment/nginx/ssl:/etc/nginx/ssl
+    depends_on:
+      - ms1-usuarios
+      - ms2-cursos
+      - ms3-biblioteca
+      - ms4-orquestador
+      - ms5-analytics
+    networks:
+      - intranet-network
+
+  # Contenedores de Ingesta
+  ingesta-usuarios:
+    build:
+      context: ./ingesta/usuarios
+      dockerfile: Dockerfile
+    container_name: ingesta-usuarios
+    restart: "no"
+    environment:
+      - MS1_BASE_URL=http://ms1-usuarios:8001
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      - AWS_DEFAULT_REGION=${AWS_DEFAULT_REGION:-us-east-1}
+      - S3_BUCKET=${S3_BUCKET:-intranet-uni-ingesta-grupo1}
+    depends_on:
+      ms1-usuarios:
+        condition: service_healthy
+    networks:
+      - intranet-network
+    profiles:
+      - ingesta
+
+  ingesta-cursos:
+    build:
+      context: ./ingesta/cursos
+      dockerfile: Dockerfile
+    container_name: ingesta-cursos
+    restart: "no"
+    environment:
+      - MS2_BASE_URL=http://ms2-cursos:8002
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      - AWS_DEFAULT_REGION=${AWS_DEFAULT_REGION:-us-east-1}
+      - S3_BUCKET=${S3_BUCKET:-intranet-uni-ingesta-grupo1}
+    depends_on:
+      ms2-cursos:
+        condition: service_healthy
+    networks:
+      - intranet-network
+    profiles:
+      - ingesta
+
+  ingesta-biblioteca:
+    build:
+      context: ./ingesta/biblioteca
+      dockerfile: Dockerfile
+    container_name: ingesta-biblioteca
+    restart: "no"
+    environment:
+      - MS3_BASE_URL=http://ms3-biblioteca:8003
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      - AWS_DEFAULT_REGION=${AWS_DEFAULT_REGION:-us-east-1}
+      - S3_BUCKET=${S3_BUCKET:-intranet-uni-ingesta-grupo1}
+    depends_on:
+      ms3-biblioteca:
+        condition: service_healthy
+    networks:
+      - intranet-network
+    profiles:
+      - ingesta
+
+volumes:
+  mysql_usuarios_data:
+  postgres_cursos_data:
+  mongodb_biblioteca_data:
+
+networks:
+  intranet-network:
+    driver: bridge

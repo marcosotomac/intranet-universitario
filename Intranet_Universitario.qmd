@@ -1,0 +1,120 @@
+
+Quiero que generes un proyecto integral en arquitectura de microservicios con tema **“Intranet Universitario”** (gestión académica y de campus) cumpliendo estrictamente estas especificaciones del enunciado y rúbrica del curso:
+
+— Requisitos globales —
+• 5 microservicios dockerizados y documentados con Swagger/OpenAPI.
+• Despliegue con docker-compose en **2 Máquinas Virtuales de Producción**, con **balanceador** (nginx o AWS ELB).
+• **Al menos 1 microservicio debe consumir otro**.
+• **Uno sin base de datos** (solo orquestador/agregador que consume otros MS).
+• **Uno analítico** que ejecuta consultas en **AWS Athena** (vía PyAthena o Boto3).
+• Inserción de **datos masivos (≥ 20,000 registros)** en al menos 1 tabla por cada base de datos.
+• Repos públicos en GitHub (un repo por microservicio, otro para frontend, otro para ingesta/analytics).
+
+— Frontend —
+• Aplicación Web (SPA) **React (Vite) o Next.js** con Tailwind.
+• Despliegue en **AWS Amplify**.
+• Debe consumir **los 5 microservicios** con **≥ 2 endpoints por MS**.
+• Módulos sugeridos: Inicio (comunicados/eventos), Mi Perfil, Mis Cursos/Notas, Biblioteca, Panel Analítico (KPIs de Athena).
+
+— Data Science / Analytics —
+• Crear **MV “mv-ingesta”**.
+• Crear **bucket S3** (ej: `intranet-uni-ingesta-grupoX`).
+• Implementar **3 contenedores de ingesta** (Python) con **estrategia pull 100%** desde 3 microservicios; generan CSV/JSON y suben a S3.
+• **AWS Glue**: catálogo de datos por archivo (tablas por dataset) + **diagrama ER** del catálogo.
+• **AWS Athena**: ≥ **4 consultas SQL** que **unan varias tablas** y **≥ 2 vistas**.
+• **Microservicio Analítico** expone KPIs consumiendo Athena.
+
+— Diagrama de Arquitectura —
+• En **draw.io**, incluir: 5 microservicios, MySQL, PostgreSQL, MongoDB, S3, Glue, Athena, Amplify, 2 VMs, balanceador; flujos de datos:
+  MS1/2/3 → MS4 (agregador) → Frontend; MS1/2/3 → Ingesta → S3 → Glue → Athena → MS5 (Analytics) → Frontend.
+
+— Entregables —
+1) Código fuente en GitHub (repos separados).
+2) `docker-compose.yml` maestro (perfiles dev/prod).
+3) Swagger/OpenAPI de cada API.
+4) **Informe** (Word/PDF): ER de SQL, esquemas JSON de NoSQL, evidencias (Amplify, S3, Glue, Athena), arquitectura.
+5) **Presentación** (PPT) resumen con todo lo solicitado.
+
+— Dominio: Intranet Universitario (Entidades y alcance) —
+1) Usuarios & Roles
+   • Estudiantes, Docentes, Administrativos; roles: admin, docente, estudiante.
+   • Perfil: nombre, documento, email institucional, teléfono, foto, facultad/escuela, estado.
+2) Cursos & Matrículas
+   • Cursos, secciones, horarios, sílabos, docentes asignados.
+   • Matrículas por estudiante, historial académico, notas por evaluación.
+3) Eventos & Comunicados
+   • Calendario (académicos/culturales), registro/aforo, comunicados con tags y caducidad por facultad/escuela.
+4) Biblioteca & Préstamos
+   • Catálogo (título, autores, ISBN, temáticas), disponibilidad, préstamos/devoluciones, moras.
+5) Analytics Académico (KPIs)
+   • Aprobación por curso/sección, distribución de notas, asistencia promedio, uso de biblioteca por escuela, engagement con comunicados.
+
+— Backend (5 microservicios; 3 lenguajes; 3 BDs: 2 SQL + 1 NoSQL) —
+• MS1 – Usuarios & Roles → **Python (FastAPI) + MySQL** (puerto 8001)
+  - Tablas: `usuarios`, `roles`, `usuario_rol` (≥ 2 tablas relacionadas).
+  - Endpoints CRUD + búsqueda por email/rol.
+  - Seeder con **≥ 20,000** usuarios (Faker).
+• MS2 – Cursos & Matrículas → **Java (Spring Boot) + PostgreSQL** (puerto 8002)
+  - Tablas: `cursos`, `secciones`, `docente_seccion`, `matriculas`, `notas` (≥ 2 tablas relacionadas).
+  - **Consume MS1** para validar estudiante/docente.
+  - Endpoints: alta de matrícula, registro de notas, consulta de historial.
+• MS3 – Biblioteca → **Node.js (Express) + MongoDB** (puerto 8003)
+  - Colecciones: `libros`, `prestamos`, `deudas`.
+  - Endpoints: búsqueda, préstamos/devoluciones, top libros.
+  - Seed masivo en `libros`.
+• MS4 – Orquestador (sin BD) → **Python (FastAPI)** (puerto 8004)
+  - **Sin base de datos**; agrega datos de MS1+MS2+MS3 para vistas compuestas:
+    ▸ “Resumen estudiante”: perfil (MS1), cursos/estado (MS2), préstamos vigentes (MS3).
+    ▸ “Dashboard docente”: secciones, lista de alumnos, promedios, comunicados recientes.
+• MS5 – Analytics (Athena) → **Python (FastAPI)** (puerto 8005)
+  - Endpoints de KPIs (Athena queries): 
+    `/kpi/aprobacion?curso=...`, `/kpi/distribucion-notas?curso=...`,
+    `/kpi/uso-biblioteca?escuela=...`, `/kpi/engagement-comunicados?facultad=...`.
+
+— Requisitos transversales backend —
+• **Swagger-UI** en los 5 MS.
+• Manejo de errores, logging estructurado, tests unitarios mínimos (al menos en MS1).
+• Variables de entorno seguras, `.env.example`, Healthchecks.
+• **docker-compose** con imágenes oficiales de BD, redes y puertos.
+• Despliegue en **2 VMs** con **nginx/ELB** como balanceador.
+
+— Data Ingesta (S3/Glue/Athena) —
+• Contenedores: `ingesta-usuarios`, `ingesta-cursos`, `ingesta-biblioteca`.
+• Paginación y reintentos; formato CSV/JSON; subida a S3 con estructura por fecha: `s3://intranet-uni-ingesta-grupoX/{dataset}/year=YYYY/month=MM/day=DD/`.
+• Glue: crawlers y tablas por dataset; documentar esquema.
+• Athena: crear **4 consultas** que unan tablas y **2 vistas** (ejemplos):
+  - Aprobación por curso/sección y cohorte.
+  - Distribución de notas por curso y ciclo.
+  - Uso de biblioteca por escuela y ciclo.
+  - Engagement de comunicados por facultad/mes.
+• Seguridad: IAM mínimo necesario para S3/Glue/Athena.
+
+— Frontend (Amplify) —
+• Rutas/UI:
+  - Inicio (comunicados/eventos), Mi Perfil, Mis Cursos/Notas, Biblioteca, Panel Analítico.
+• Servicios para consumir **≥ 2 endpoints por MS** (1–5).
+• Gráficos de KPIs (Athena) en Panel Analítico.
+• Variables de entorno (URLs de APIs) configuradas en Amplify.
+
+— Tareas que debes generar automáticamente —
+1) Scaffolds de MS1 (FastAPI+MySQL), MS2 (Spring Boot+PostgreSQL), MS3 (Express+MongoDB), MS4 (FastAPI sin BD), MS5 (FastAPI con cliente Athena) con Swagger.
+2) Modelos/Esquemas, migraciones y seeders (≥ 20k registros en SQL y dataset masivo en NoSQL).
+3) `docker-compose.yml` maestro (perfiles dev/prod), redes, puertos, healthchecks.
+4) Frontend (React/Next) con Tailwind y servicios para los 5 MS (≥ 2 endpoints por MS).
+5) Scripts Python de ingesta (requests + boto3/pyathena) y configuración de S3/Glue/Athena (puede ser IaC simple o scripts boto3).
+6) **README** raíz y por repo con instrucciones de despliegue local, en 2 VMs (con balanceo) y Amplify.
+7) Texto base del **diagrama de arquitectura** para replicar en draw.io.
+
+— Convenciones de calidad —
+• Linting, pre-commit opcional, logs con correlación, manejo de timeouts/reintentos en clientes HTTP.
+• Versionado semántico y documentación en cada repo.
+• Datos de ejemplo realistas (facultades peruanas, cursos típicos, etc.).
+
+>> Genera ahora el esqueleto completo del proyecto: carpetas, archivos iniciales, código base de cada MS, seeders, docker-compose, frontend básico, scripts de ingesta y documentación. 
+```
+
+# Notas rápidas
+- Cambia el nombre del bucket S3 (`intranet-uni-ingesta-grupoX`) y variables de entorno según tu grupo.
+- Para Athena: puedes usar **PyAthena** o **Boto3 + API de Athena**.
+- Para balanceo en 2 VMs: opción sencilla con **nginx**; o **ALB** si montas en AWS. 
+- Para datos masivos: usa **Faker**/`mimesis` y *batch inserts*.

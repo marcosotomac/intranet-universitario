@@ -1,0 +1,6 @@
+requests==2.31.0
+boto3==1.34.34
+pandas==2.1.4
+pyarrow==14.0.2
+numpy==1.24.4
+psutil==5.9.6
